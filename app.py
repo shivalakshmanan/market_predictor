@@ -1,0 +1,160 @@
+"""Streamlit page. It shows the saved result of the single scored run and never calls a model."""
+import json
+from pathlib import Path
+
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+
+ROOT = Path(__file__).parent
+RESULT = ROOT / "results" / "backtest.json"
+REPO = "https://github.com/shivalakshmanan/market_predictor"
+# Colour-blind-checked order. A colour belongs to its series, whichever lines are shown.
+COLOURS = {"Agents": "#257de0", "QQQ": "#f47230", "Whole shortlist, equal": "#00b894", "No AI, highest odds": "#f2a600"}
+
+st.set_page_config(page_title="Market predictor", page_icon="📈", layout="wide")
+
+
+@st.cache_data
+def load(stamp):
+    return json.loads(RESULT.read_text())
+
+
+def pct(x):
+    return f"{x:+.1%}"
+
+
+def growth_chart(r, shown):
+    fig = go.Figure()
+    d = pd.to_datetime(r["dates"])
+    b = r["random_bands"]
+    fig.add_scatter(x=d, y=b["95"], line_width=0, showlegend=False, hoverinfo="skip")
+    fig.add_scatter(x=d, y=b["5"], line_width=0, fill="tonexty", fillcolor="rgba(137,135,129,0.22)",
+                    name="Middle 90% of random portfolios", hoverinfo="skip")
+    for name in shown:
+        fig.add_scatter(x=d, y=r["curves"][name], name=name, mode="lines",
+                        line=dict(color=COLOURS[name], width=2), hovertemplate="$%{y:,.0f}")
+    fig.update_layout(height=430, hovermode="x unified", margin=dict(l=0, r=0, t=10, b=0),
+                      legend=dict(orientation="h", y=-0.12), yaxis=dict(tickprefix="$", tickformat=",.0f"),
+                      xaxis=dict(showgrid=False))
+    return fig
+
+
+@st.cache_data(ttl=600)
+def database_counts(url):
+    import psycopg
+    with psycopg.connect(url, connect_timeout=15, prepare_threshold=None) as c:
+        c.read_only = True
+        q = """select (select count(*) from forecasts where run_id='scored-v1'), (select count(*) from trades where run_id='scored-v1'),
+               (select count(*) from lessons where run_id='scored-v1'), (select count(*) from checkpoints where thread_id like 'scored-v1:%')"""
+        return c.execute(q).fetchone()
+
+
+st.title("Can AI agents trade earnings week?")
+st.write("Four Claude agents read Polymarket odds and past prices, argue about each stock, then trade $10,000 of "
+         "pretend money. The test covers 64 weeks and was run once, with the rules fixed beforehand.")
+
+if not RESULT.exists():
+    st.info("The scored run has not finished yet, so there is no result to show.")
+    st.stop()
+
+r = load(RESULT.stat().st_mtime)
+ret, bar = r["returns"], r["win_bar"]
+
+if r["won"]:
+    st.success(f"**The agents won.** They returned {pct(ret['Agents'])}, against a bar of {pct(bar)} (twice QQQ).")
+else:
+    st.error(f"**The agents did not win.** They returned {pct(ret['Agents'])}. The bar was {pct(bar)}, twice QQQ's return.")
+st.write(f"They finished ahead of {r['random_percentile']:.0f}% of 500 random portfolios drawn from the same stocks. "
+         + ("That clears the 95% needed to claim skill." if r["skill_claim"] else
+            "A claim of skill needed a win and a place above 95%, so none is made."))
+
+cols = st.columns(5)
+for c, (label, value, note) in zip(cols, [
+        ("Agents", ret["Agents"], f"${r['curves']['Agents'][-1]:,.0f} at the end"),
+        ("QQQ", ret["QQQ"], "Bought once and held"),
+        ("Whole shortlist, equal", ret["Whole shortlist, equal"], "Same stocks, no choosing"),
+        ("No AI, highest odds", ret["No AI, highest odds"], "Top 3 by beat odds"),
+        ("Typical random portfolio", r["random_median_return"], "Median of 500")]):
+    c.metric(label, pct(value))
+    c.caption(note)
+
+growth, week_tab, lessons_tab, how_tab = st.tabs(["Growth", "Week by week", "What the agents learned", "How it works"])
+
+with growth:
+    shown = st.multiselect("Lines", list(COLOURS), default=list(COLOURS))
+    st.plotly_chart(growth_chart(r, shown), width="stretch")
+    st.caption("All lines except QQQ pay 0.2% on every purchase and every sale.")
+    with st.expander("Show as a table"):
+        st.dataframe(pd.DataFrame(r["curves"], index=r["dates"]).round(0), width="stretch")
+    dd = pd.DataFrame({"Return": {k: pct(v) for k, v in ret.items()},
+                       "Largest fall from a peak": {k: pct(v) for k, v in r["drawdowns"].items()}})
+    st.table(dd)
+
+with week_tab:
+    weeks = r["weeks"]
+    i = st.selectbox("Week", range(len(weeks)), format_func=lambda i: f"{weeks[i]['buy']} to {weeks[i]['sell']}",
+                     index=next((k for k, w in enumerate(weeks) if w["weights"]), 0))
+    w = weeks[i]
+    if not w["shortlist"]:
+        st.write("No company qualified this week, so the portfolio stayed in cash.")
+    else:
+        f = {x["ticker"]: x for x in w["forecasts"]}
+        st.dataframe(pd.DataFrame([{
+            "Stock": s["ticker"], "Company": s["company"], "Beat odds": f"{s['beat_odds']:.0%}",
+            "Chance of rising": f"{f[s['ticker']]['prob_up']:.0%}",
+            "Weight": f"{w['weights'].get(s['ticker'], 0):.0%}",
+            "What happened": pct(w["stock_returns"][s["ticker"]])} for s in w["shortlist"]]),
+            hide_index=True, width="stretch")
+        t = st.selectbox("Read the debate about", [s["ticker"] for s in w["shortlist"]])
+        said = lambda side: next(a["argument"] for a in w[side] if a["ticker"] == t)
+        a, b = st.columns(2)
+        a.markdown("**Bull**")
+        a.write(said("bull").replace("$", r"\$"))
+        b.markdown("**Bear**")
+        b.write(said("bear").replace("$", r"\$"))
+        st.markdown("**Judge**")
+        st.write(f[t]["reason"].replace("$", r"\$"))
+        pick = next((p for p in w["picks"] if p["ticker"] == t and t in w["weights"]), None)
+        st.markdown("**Stock picker**")
+        st.write(pick["reason"].replace("$", r"\$") if pick else "Not bought.")
+
+with lessons_tab:
+    st.write("After each block of about 13 weeks, a reviewer read the closed trades and wrote lessons for the next block. "
+             "These are the agents' own words, and small samples make them weak evidence.")
+    for block in sorted({x["block"] for x in r["lessons"]}):
+        st.subheader(f"After block {block + 1}")
+        for x in r["lessons"]:
+            if x["block"] == block:
+                st.markdown("- " + x["lesson"].replace("$", r"\$"))
+
+with how_tab:
+    st.markdown(f"""
+1. **Scout (code).** After Thursday's close, it lists up to 10 volatile companies expected to report next Monday to Thursday.
+2. **Bull and bear (Claude).** They argue each side at the same time.
+3. **Judge (Claude).** It weighs both and forecasts each stock's move.
+4. **Stock picker (Claude).** It picks up to 3 stocks, or holds cash.
+5. **Risk gate (code).** It caps each stock at a third of the money. There is no shorting or borrowing.
+
+LangGraph runs the steps. Postgres stores each step, forecast, trade and lesson, so a stopped run can resume.
+
+**Limits to keep in mind**
+- The model is Claude Haiku 4.5, whose training data ends in July 2025, before the test begins.
+- The test starts in September 2025 because Polymarket had almost no earnings markets earlier. Starting QQQ on
+  1 August 2025 would put the bar at {pct(r['alt_bar_from_aug_2025'])}.
+- Eight companies had no Yahoo prices and were left out.
+- One run over 64 weeks is a small sample, and luck plays a large part.
+
+Rules locked in commit [`{r['rules_commit'][:7]}`]({REPO}/commit/{r['rules_commit']}). Model cost: ${r['cost_usd']:.2f}. [Code on GitHub]({REPO}).
+
+This is a learning project, not investment advice.""")
+    try:
+        url = st.secrets.get("DATABASE_URL")
+    except FileNotFoundError:
+        url = None
+    if url:
+        try:
+            n = database_counts(url)
+            st.caption(f"Live from Postgres: {n[0]} forecasts, {n[1]} trades, {n[2]} lessons and {n[3]} saved graph steps.")
+        except Exception:
+            st.caption("The database is not reachable right now. Everything above comes from the saved result file.")

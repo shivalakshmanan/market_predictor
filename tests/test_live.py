@@ -90,34 +90,31 @@ def test_forecast_score():
     assert evidence.forecast_score([flat], "v")["rank_match"] == 0
 
 
-def test_report_dates():
-    calendar = {"2026-06-09": ["A"], "2026-06-12": ["B"], "2026-03-01": ["C"]}
-    m = lambda t, d: {"ticker": t, "est_report_date": d}
-    out, how = reports.check_dates([m("A", "2026-06-08"), m("B", "2026-06-10"), m("C", "2026-06-10"), m("A", "2026-09-08")],
-                                   calendar, FRIDAY)
-    assert [x["est_report_date"] for x in out] == ["2026-06-09", "2026-06-12", "2026-06-10", "2026-09-08"]
-    assert how == {"A": "moved from 2026-06-08", "B": "moved from 2026-06-10", "C": "not confirmed"}
-
-
-def test_calendar_survives_an_outage():
-    asked = []
-    down = reports.update({"2026-06-09": ["OLD"], "2026-05-01": ["A"]}, FRIDAY, 60, lambda d: asked.append(d))
-    assert len(asked) == 5 and down == {"2026-05-01": ["A"]}
-    up = reports.update(down, FRIDAY, 60, lambda d: ["B"])
-    assert up["2026-05-01"] == ["A"] and up["2026-06-09"] == ["B"] and len(up) > 40
-
-
-def test_typical_move():
-    days = [d.strftime("%Y-%m-%d") for d in pd.bdate_range("2026-01-01", periods=100)]
-    close = np.full(100, 100.0)
-    for i, jump in ((20, 1.10), (40, 0.95), (60, 1.2), (90, 3)):
+def busy_prices(spikes):
+    days = [d.strftime("%Y-%m-%d") for d in pd.bdate_range("2025-09-01", periods=260)]
+    close, volume = np.full(260, 100.0), np.full(260, 1e8)
+    for i, jump, times in spikes:
         close[i:] *= jump
-    prices = pd.DataFrame({"close": close}, index=days)
-    cal = {days[i]: ["A"] for i in (20, 40, 60, 90)}
-    move, n = reports.typical_move(prices, "A", cal, days[80], 50)            # the jump on day 90 is in the future
-    assert (move, n) == (10.0, 3)
-    move, n = reports.typical_move(prices, "B", cal, days[80], 50)
-    assert n == 0 and move == round(1.25 * 50 * (5 / 252) ** .5, 1)
+        volume[i] *= times
+    return pd.DataFrame({"close": close, "dollar_volume": volume}, index=days)
+
+
+def test_typical_move_uses_only_past_reports():
+    p = busy_prices([(40, 1.10, 5), (45, 1.5, 3), (100, 0.95, 4), (160, 1.2, 6), (220, 3, 9)])
+    assert reports.past_reports(p) == [40, 100, 160, 220]                     # day 45 is too close to a busier day
+    usual = 1.25 * 50 * (5 / 252) ** .5
+    assert reports.typical_move(p, p.index[200], 50) == (round((10 + usual) / 2, 1), 3)
+    assert reports.typical_move(p, p.index[120], 50) == (round(usual, 1), 0)
+
+
+def test_companies_that_already_reported_are_skipped():
+    p = busy_prices([(200, 1.1, 5)])
+    assert [reports.already_reported(p, p.index[i]) for i in (199, 200, 209, 210)] == [False, True, True, False]
+    store = make_store()
+    week = live.make_week(FRIDAY)
+    busy = store.prices["T3"]
+    store.prices["T3"] = busy.assign(dollar_volume=busy["dollar_volume"].where(busy.index != "2026-06-02", 9e9))
+    assert "T3" not in {r["ticker"] for r in live.shortlist(store, week)} and len(live.shortlist(store, week)) == 5
 
 
 def test_decision_window():
@@ -134,7 +131,7 @@ def test_all_versions_decide_and_settle(db):
     store = make_store()
     week = live.make_week(FRIDAY)
     assert week.decision == "2026-06-04"
-    rows = live.shortlist(store, week, {}, {})
+    rows = live.shortlist(store, week)
     assert len(rows) == 6
     llms = {v: FakeClaude() for v in L.VERSIONS}
     run = new_run(memory)
@@ -186,11 +183,10 @@ def test_weekly_job(monkeypatch, tmp_path):
     store = make_store()
     monkeypatch.setattr(live, "WEEKS", tmp_path / "weeks")
     monkeypatch.setattr(live_report.load_weeks, "__defaults__", (tmp_path / "weeks",))
-    monkeypatch.setattr(job, "CALENDAR", tmp_path / "cal.json")
     monkeypatch.setattr(job, "LOCK", tmp_path / "lock.json")
     monkeypatch.setattr(L, "FIRST_BUY", "2026-06-05")
     monkeypatch.setattr(job, "prices_for", lambda t: pd.concat([p.reset_index() for p in store.prices.values()]))
-    monkeypatch.setattr(job, "collect", lambda f: (store, {"2026-06-09": ["T1"]}, {}))
+    monkeypatch.setattr(job, "collect", lambda f: store)
     ran = []
 
     def fake(run_id, kind, week, rows, closed):

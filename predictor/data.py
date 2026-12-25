@@ -1,5 +1,6 @@
 """Point-in-time data. Everything the agents see passes through `shortlist`, which only reads
 rows dated on or before the decision."""
+import copy
 import datetime as dt
 import gzip
 import json
@@ -37,6 +38,12 @@ class Store:
         with gzip.open(path / "odds.json.gz", "rt") as f:
             odds = json.load(f)
         return cls(json.loads((path / "markets.json").read_text()), odds, pd.read_csv(path / "prices.csv.gz"))
+
+    def with_markets(self, markets):
+        """The same prices and odds with a different list of markets."""
+        other = copy.copy(self)
+        other.markets = markets
+        return other
 
     def on_or_after(self, day):
         return next((d for d in self.calendar if d >= day), None)

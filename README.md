@@ -44,10 +44,10 @@ The backtest's weeks have been seen, so they can't show whether a fix works. Fro
 | What went wrong in v1 | What v2 does |
 |---|---|
 | The picker ignored the forecasts | Code sizes each position from the judge's forecast. A checker agent can only block one, and must name a fault. |
-| The judge guessed the size of moves badly | Code measures how far each stock moved in past reports. The judge only gives the chance of a rise. |
+| The judge guessed the size of moves badly | Code estimates it from the stock's volatility and its moves on past report days, which it finds by their heavy trading. The judge only gives the chance of a rise. |
 | The reviewer got its sums wrong | Code calculates every statistic, week by week. The reviewer explains only patterns that pass a strict test, and may not write digits. |
 | Lessons piled up | Evidence is recalculated each week from the last 64 weeks |
-| Some report dates looked wrong | Dates are checked against Nasdaq's earnings calendar |
+| Some report dates looked wrong | A company is skipped if a very busy day in the last two weeks suggests it has already reported. This is a partial fix: no free source of confirmed dates worked from GitHub. |
 
 **Rules fixed before the first trade**
 
@@ -137,4 +137,4 @@ streamlit run app.py                      # shows the saved result
 
 `python -m scripts.fetch_data` downloads the data again. `python -m scripts.live rehearse 2026-12-11` runs all four live versions on one past week without scoring it. The weekly job is `python -m scripts.live weekly`, and `python -m scripts.live lock` fixes the rules before the first trade. `python -m scripts.run_backtest smoke` tries the agents on two made-up companies, and needs `ANTHROPIC_API_KEY` and `DATABASE_URL`. On GitHub, changing [`run_request.txt`](run_request.txt) starts the [Backtest workflow](.github/workflows/backtest.yml) with those two repository secrets.
 
-Data comes from the public Polymarket, Yahoo Finance and Nasdaq endpoints.
+Data comes from the public Polymarket and Yahoo Finance endpoints.

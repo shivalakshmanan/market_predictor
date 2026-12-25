@@ -124,7 +124,7 @@ with live_tab:
         if w["shortlist"]:
             chance = {v: {f["ticker"]: f["prob_up"] for f in w["versions"][v]["forecasts"]} for v in L.VERSIONS}
             st.dataframe(pd.DataFrame([{
-                "Stock": s["ticker"], "Reports": s["expected_report"], "Date check": s["date_check"],
+                "Stock": s["ticker"], "Reports": s["expected_report"],
                 "Typical move": f"{s['typical_move_pct']:.0f}%",
                 **{v: f"{chance[v][s['ticker']]:.0%}" + (f", buys {w['versions'][v]['weights'][s['ticker']]:.0%}"
                                                        if s["ticker"] in w["versions"][v]["weights"] else "") for v in L.VERSIONS},

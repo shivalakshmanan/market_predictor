@@ -11,12 +11,12 @@ from .evidence import patterns, track_record
 from .graph import build_graph, run_week
 from .live_graph import build
 from .live_report import WEEKS, load_weeks
-from .reports import typical_move
+from .reports import already_reported, typical_move
 
 ROOT = Path(__file__).resolve().parents[1]
 BACKTEST = ROOT / "results" / "backtest.json"
-NEW_FIELDS = ("typical_move_pct", "past_reports_used", "date_check")   # v1 never had these
-RECORD_ONLY = ("past_reports_used", "date_check")   # saved for the page; the agents would argue about them
+NEW_FIELDS = ("typical_move_pct", "past_reports_used")   # v1 never had these
+RECORD_ONLY = ("past_reports_used",)   # saved for the record; the agents would only argue about it
 
 
 def expected_decision(friday):
@@ -39,12 +39,14 @@ def make_week(friday):
     return Week(index, -1, expected_decision(friday).isoformat(), "", "")   # buy and sell days are known later
 
 
-def shortlist(store, week, calendar, how):
-    rows = store.shortlist(week)
+def shortlist(store, week):
+    """v1's scout, without companies that seem to have reported already."""
+    fresh = [m for m in store.markets if m["ticker"] in store.prices
+             and not already_reported(store.prices[m["ticker"]], week.decision)]
+    rows = store.with_markets(fresh).shortlist(week)
     for r in rows:
         r["typical_move_pct"], r["past_reports_used"] = typical_move(
-            store.prices[r["ticker"]], r["ticker"], calendar, week.decision, r["volatility_60d_annual_pct"])
-        r["date_check"] = how.get(r["ticker"], "not confirmed")
+            store.prices[r["ticker"]], week.decision, r["volatility_60d_annual_pct"])
     return rows
 
 

@@ -15,14 +15,13 @@ import pandas as pd
 from langchain_anthropic import ChatAnthropic
 from langgraph.checkpoint.postgres import PostgresSaver
 
-from predictor import config as C, live, live_config as L, reports
+from predictor import config as C, live, live_config as L
 from predictor.data import Store
 from predictor.graph import Agent
 from predictor.memory import Memory, connect
 from scripts import fetch_data as F
 
 LOCK = live.ROOT / "live" / "lock.json"
-CALENDAR = live.ROOT / "live" / "report_dates.json"
 # Everything that can change a decision or a score, including what the versions learned from the backtest.
 LOCKED = ["predictor/*.py", "scripts/live.py", "scripts/fetch_data.py", "requirements*.txt", "results/backtest.json"]
 
@@ -46,26 +45,21 @@ def prices_for(tickers):
 
 
 def collect(friday):
-    """Everything known about the coming week."""
+    """Prices and odds for every company expected to report in the coming week."""
     first, last = friday - dt.timedelta(days=3), friday + dt.timedelta(days=45)
     markets = sorted(filter(None, map(F.slim, F.fetch_events(first, last))), key=lambda m: (m["created_at"], m["event_id"]))
-    calendar = json.loads(CALENDAR.read_text()) if CALENDAR.exists() else {}
-    calendar = reports.update(calendar, friday)
-    markets, how = reports.check_dates(markets, calendar, friday)
     monday, thursday = (friday + dt.timedelta(days=n) for n in (3, 6))
     markets = [m for m in markets if monday.isoformat() <= (m["est_report_date"] or "") <= thursday.isoformat()]
     with ThreadPoolExecutor(8) as ex:
         odds = dict(ex.map(F.fetch_odds, markets))
-    store = Store(markets, odds, prices_for(m["ticker"] for m in markets))
-    return store, calendar, how
+    return Store(markets, odds, prices_for(m["ticker"] for m in markets))
 
 
 def shortlist_for(friday):
-    store, calendar, how = collect(friday)
-    week = live.make_week(friday)
+    store, week = collect(friday), live.make_week(friday)
     if week.decision not in store.calendar:
         raise SystemExit(f"Yahoo has no QQQ price for {week.decision} yet. The next scheduled run tries again.")
-    return week, live.shortlist(store, week, calendar, how), calendar
+    return week, live.shortlist(store, week)
 
 
 def run_versions(run_id, kind, week, rows, closed):
@@ -100,13 +94,12 @@ def weekly(now):
     path = live.WEEKS / f"{friday}.json"
     if path.exists():
         return print(friday, "is already decided.")
-    week, rows, calendar = shortlist_for(friday)
+    week, rows = shortlist_for(friday)
     closed = [w for w in live.load_weeks() if "stock_returns" in w]
     versions, evidence = run_versions(L.RUN_ID, "live", week, rows, closed)
     finished = dt.datetime.now(dt.UTC)
     if live.current_friday(finished) != friday:
         raise SystemExit("The market opened before the decision was finished. This week is skipped.")
-    write(CALENDAR, calendar)
     write(path, {"friday": friday.isoformat(), "index": week.index, "decision": week.decision,
                  "decided_at": finished.isoformat(timespec="seconds"), "model": L.MODEL,
                  "rules": fingerprint(), "shortlist": rows, "evidence": evidence, "versions": versions})
@@ -114,11 +107,9 @@ def weekly(now):
 
 
 def rehearse(friday):
-    week, rows, calendar = shortlist_for(friday)
-    days = [d for d in calendar if d <= week.decision]
-    print(f"{len(rows)} stocks; Nasdaq calendar has {len(days)} past days")
+    week, rows = shortlist_for(friday)
     for r in rows:
-        print(" ", r["ticker"], r["expected_report"], r["date_check"], "| typical move", r["typical_move_pct"],
+        print(" ", r["ticker"], r["expected_report"], "| typical move", r["typical_move_pct"],
               "from", r["past_reports_used"], "reports")
     versions, evidence = run_versions(f"rehearsal-{os.environ.get('GITHUB_RUN_ID', 'local')}", "rehearsal", week, rows, [])
     print(json.dumps({"evidence": evidence, "versions": versions}, indent=1))

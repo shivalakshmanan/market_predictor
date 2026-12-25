@@ -18,9 +18,14 @@ VERSIONS = {
 # Position sizes: half of the Kelly bet, inside the usual limits of 3 stocks and a third each.
 KELLY = 0.5
 ROUND_TRIP_PCT = 0.4
+
+# Past reports, found in trading volume. All fitted on the backtest's weeks.
 MOVE_REPORTS = 8                    # past reports used for the typical move
 MIN_REPORTS = 3
-FALLBACK_SIGMAS = 1.25              # fitted on the backtest: average weekly move over five-day volatility
+REPORT_VOLUME = 1.8                 # times the usual volume
+REPORT_GAP_DAYS = 45
+VOLATILITY_SCALE = 1.25             # average earnings-week move over ordinary five-day volatility
+JUST_REPORTED_VOLUME = 4.0          # a day this busy in the last ten means the report is probably out
 
 # Evidence from closed trades
 EVIDENCE_WEEKS = 64                 # older weeks drop out

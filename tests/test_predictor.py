@@ -86,6 +86,20 @@ def test_costs_and_cash():
     assert week_growth({"A": 1}, {"A": 0}) == pytest.approx(1 - 0.004, abs=1e-5)
 
 
+def test_baselines_follow_the_agents_rules():
+    """Two flaws in the first published comparison: no cap on the shortlist, no cash in the random portfolios."""
+    from predictor.engine import equal, score
+    assert equal(["A"]) == {"A": C.MAX_WEIGHT} and equal(list("ABCDE"))["A"] == 0.2
+    weeks = [{"stock_returns": {"A": 0.3, "B": -0.1, "C": 0.0}, "beat_odds": {"A": .5, "B": .9, "C": .7}}] * 4
+    s = score(weeks, [0.01] * 4, {"cash": [{}] * 4, "a": [{"A": 0.1}] * 4})
+    assert s["portfolios"]["cash"]["random_median_return"] == 0
+    best, worst = (np.prod([week_growth({"A": 0.1}, {"A": r})] * 4) - 1 for r in (0.3, -0.1))
+    assert s["returns"]["a"] == pytest.approx(best)
+    band = s["portfolios"]["a"]["random_bands"]
+    assert band["5"][-1] >= C.START_CASH * (1 + worst) - 1e-6 and band["95"][-1] <= C.START_CASH * (1 + best) + 1e-6
+    assert s["returns"]["QQQ"] == pytest.approx(1.01**4 - 1)
+
+
 def test_evaluate_by_hand(store):
     weeks = store.weeks()
     lists = [store.shortlist(w) for w in weeks]
@@ -110,7 +124,7 @@ class FakeLLM:
     def __init__(self, fail_on=None):
         self.fail_on, self.calls, self.seen = fail_on, [], []
 
-    def with_structured_output(self, schema, include_raw):
+    def with_structured_output(self, schema, include_raw, **options):
         import json
         llm = self
 

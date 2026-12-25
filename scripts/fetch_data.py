@@ -19,6 +19,7 @@ GAMMA = "https://gamma-api.polymarket.com/events"
 ODDS = "https://data-api.polymarket.com/v2/prices-history"
 YAHOO = "https://query1.finance.yahoo.com/v8/finance/chart/"
 BENCH = "QQQ"
+BACKTEST_END = dt.datetime(2026, 12, 25, tzinfo=dt.UTC)
 
 
 def get(url, **params):
@@ -55,9 +56,9 @@ def parse_report_date(text, created):
     return None
 
 
-def fetch_events():
-    out, start = {}, dt.date(2025, 8, 1)
-    while start < dt.date(2027, 2, 1):
+def fetch_events(first=dt.date(2025, 8, 1), last=dt.date(2027, 2, 1)):
+    out, start = {}, first
+    while start < last:
         end = start + dt.timedelta(days=14)
         for closed in ("true", "false"):
             offset = 0
@@ -97,9 +98,9 @@ def fetch_odds(m):
     return m["event_id"], [[p["timestamp"], p["price"]] for p in d["data"] if p["resolution_seconds"] > 0]
 
 
-def fetch_prices(ticker):
+def fetch_prices(ticker, last=None):
     p1 = int(dt.datetime(2024, 8, 1, tzinfo=dt.UTC).timestamp())
-    p2 = int(dt.datetime(2026, 12, 25, tzinfo=dt.UTC).timestamp())
+    p2 = int((last or dt.datetime.now(dt.UTC)).timestamp())
     try:
         d = get(YAHOO + ticker, period1=p1, period2=p2, interval="1d")
     except requests.RequestException:
@@ -124,7 +125,7 @@ def main():
           sum(m["est_report_date"] is None for m in markets), "without a readable report date")
     with ThreadPoolExecutor(12) as ex:
         odds = dict(ex.map(fetch_odds, markets))
-        prices = list(ex.map(fetch_prices, sorted({m["ticker"] for m in markets} | {BENCH})))
+        prices = list(ex.map(lambda t: fetch_prices(t, BACKTEST_END), sorted({m["ticker"] for m in markets} | {BENCH})))
     missing = [t for t, p in prices if p is None]
     print("no Yahoo prices:", missing)
     (DATA / "markets.json").write_text(json.dumps(markets, indent=1))

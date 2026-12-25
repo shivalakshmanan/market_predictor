@@ -25,7 +25,8 @@ def curve(growths):
 
 
 def equal(tickers):
-    return {t: 1 / len(tickers) for t in tickers}
+    """Equal shares under the same one-third cap as the agents, so a thin week leaves cash."""
+    return {t: min(C.MAX_WEIGHT, 1 / len(tickers)) for t in tickers}
 
 
 def thirds(tickers):
@@ -37,37 +38,48 @@ def max_drawdown(c):
     return float((c / np.maximum.accumulate(c) - 1).min())
 
 
-def evaluate(store, weeks, shortlists, weights):
-    """Score the agents and every baseline over the same weeks."""
-    rets = [{r["ticker"]: store.weekly_return(r["ticker"], w) for r in s} for w, s in zip(weeks, shortlists)]
-    grow = lambda choose: curve([week_growth(choose(i), rets[i]) for i in range(len(weeks))])
-    top = lambda s: [r["ticker"] for r in sorted(s, key=lambda r: (-r["beat_odds"], r["ticker"]))[:C.MAX_PICKS]]
-    curves = {
-        "Agents": grow(lambda i: weights[i]),
-        "Whole shortlist, equal": grow(lambda i: equal(list(rets[i])) if rets[i] else {}),
-        "No AI, highest odds": grow(lambda i: thirds(top(shortlists[i]))),
-    }
-    q0 = store.open_price(C.BENCH, weeks[0].buy)
-    curves["QQQ"] = [C.START_CASH] + [C.START_CASH * store.open_price(C.BENCH, w.sell) / q0 for w in weeks]
+def score(weeks, qqq, portfolios):
+    """Score portfolios and baselines over the same weeks, under the same rules.
 
-    rng, rand = np.random.default_rng(C.RANDOM_SEED), []
-    for _ in range(C.RANDOM_PORTFOLIOS):
-        pick = lambda i: thirds([str(t) for t in rng.choice(sorted(rets[i]), min(C.MAX_PICKS, len(rets[i])), replace=False)]
-                                if rets[i] else [])
-        rand.append(grow(pick))
-    finals = np.array([c[-1] for c in rand])
+    weeks       one {"stock_returns": {ticker: return}, "beat_odds": {ticker: odds}} per week
+    qqq         QQQ's return in each week
+    portfolios  {name: [weights in each week]}
 
+    Each portfolio is compared with random ones that hold the same position sizes in the same weeks,
+    but in stocks drawn at random from that week's shortlist. Cash levels therefore match.
+    """
+    rets = [w["stock_returns"] for w in weeks]
+    grow = lambda weights: curve([week_growth(w, r) for w, r in zip(weights, rets)])
+    top = lambda odds: sorted(odds, key=lambda t: (-odds[t], t))[:C.MAX_PICKS]
+    curves = {name: grow(w) for name, w in portfolios.items()}
+    curves["Whole shortlist, equal"] = grow([equal(r) for r in rets])
+    curves["No AI, highest odds"] = grow([thirds(top(w["beat_odds"])) for w in weeks])
+    curves["QQQ"] = curve(1 + np.array(qqq))
     total = {k: v[-1] / C.START_CASH - 1 for k, v in curves.items()}
-    pct = float((finals < curves["Agents"][-1]).mean() * 100)
     bar = C.WIN_MULTIPLE * total["QQQ"]
+
+    out = {"curves": curves, "returns": total, "drawdowns": {k: max_drawdown(v) for k, v in curves.items()},
+           "win_bar": bar, "portfolios": {}}
+    for name, weights in portfolios.items():
+        rng, rand = np.random.default_rng(C.RANDOM_SEED), []
+        for _ in range(C.RANDOM_PORTFOLIOS):
+            rand.append(grow([dict(zip(map(str, rng.permutation(sorted(r))), w.values())) for w, r in zip(weights, rets)]))
+        rand = np.array(rand)
+        pct = float((rand[:, -1] < curves[name][-1]).mean() * 100)
+        won = total[name] > 0 and total[name] >= bar
+        out["portfolios"][name] = {
+            "random_bands": {str(q): np.percentile(rand, q, axis=0).tolist() for q in (5, 50, 95)},
+            "random_percentile": pct, "random_median_return": float(np.median(rand[:, -1]) / C.START_CASH - 1),
+            "invested": float(np.mean([sum(w.values()) for w in weights])),
+            "won": bool(won), "skill_claim": bool(won and pct > C.SKILL_PERCENTILE)}
+    return out
+
+
+def evaluate(store, weeks, shortlists, weights):
+    """Score the backtest's single team of agents."""
+    rets = [{r["ticker"]: store.weekly_return(r["ticker"], w) for r in s} for w, s in zip(weeks, shortlists)]
+    rows = [{"stock_returns": r, "beat_odds": {x["ticker"]: x["beat_odds"] for x in s}} for r, s in zip(rets, shortlists)]
+    s = score(rows, [store.weekly_return(C.BENCH, w) for w in weeks], {"Agents": weights})
     alt = store.open_price(C.BENCH, weeks[-1].sell) / store.open_price(C.BENCH, store.on_or_after(C.BENCH_ALT_START)) - 1
-    won = total["Agents"] > 0 and total["Agents"] >= bar
-    return {
-        "dates": [weeks[0].buy] + [w.sell for w in weeks], "curves": curves,
-        "random_bands": {str(q): np.percentile(np.array(rand), q, axis=0).tolist() for q in (5, 50, 95)},
-        "returns": total, "drawdowns": {k: max_drawdown(v) for k, v in curves.items()},
-        "win_bar": bar, "alt_bar_from_aug_2025": C.WIN_MULTIPLE * alt,
-        "random_percentile": pct, "random_median_return": float(np.median(finals) / C.START_CASH - 1),
-        "won": bool(won), "skill_claim": bool(won and pct > C.SKILL_PERCENTILE),
-        "stock_returns": rets,
-    }
+    return {"dates": [weeks[0].buy] + [w.sell for w in weeks], **s.pop("portfolios")["Agents"], **s,
+            "alt_bar_from_aug_2025": C.WIN_MULTIPLE * alt, "stock_returns": rets}

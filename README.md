@@ -2,9 +2,27 @@
 
 Can a team of AI agents beat the Nasdaq-100 by trading around company earnings? This project tests it with $10,000 of pretend money over 64 weeks (26 September 2025 to 18 December 2026).
 
-**Result:** the scored run has not finished yet.
-
 I built it to learn LangGraph, multi-agent design and persistent state. It is not investment advice.
+
+## Result: the agents lost
+
+They made money and beat QQQ, but missed the bar of twice QQQ's return. They also did no better than chance.
+
+| Portfolio | Return | Largest fall from a peak |
+|---|---|---|
+| **Agents** | **+19.9%** ($11,992) | -10.6% |
+| Win bar (twice QQQ) | +24.8% | |
+| QQQ | +12.4% | -15.8% |
+| Whole shortlist, held equally | +54.1% | -19.0% |
+| No AI, three highest beat odds | +58.9% | -29.1% |
+| Median of 500 random portfolios | +17.7% | |
+
+- **No sign of skill.** The agents finished ahead of 52% of random portfolios. Their forecasts were slightly worse than calling every stock a coin flip (Brier score 0.255, against 0.250).
+- **They mostly sat in cash.** On average 76% of the money was uninvested, which explains both the smaller falls and the smaller gain.
+- **The simple rules won, but that may be luck too.** They were almost always invested, and without its single best week the no-AI rule drops from +58.9% to +27.5%.
+- **The agents taught themselves false lessons.** The reviewer did its own arithmetic and often got it wrong. After block 3 it wrote that the picks averaged -0.6%, when they had averaged +3.2%. After block 2 it wrote that stocks with volatility above 60% averaged -4.4%, when the true figure was +0.2%. The share of money invested fell from 36% in block 1 to 13% in block 4. The false lessons may have caused some of that, but one run can't prove it.
+
+**What I would change:** calculate the statistics in code and let the reviewer only interpret them. That version needs new weeks to test on, because rerunning it on these weeks would be tuning to known answers.
 
 ## How a week works
 

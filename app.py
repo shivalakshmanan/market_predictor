@@ -84,7 +84,8 @@ growth, week_tab, lessons_tab, how_tab = st.tabs(["Growth", "Week by week", "Wha
 with growth:
     shown = st.multiselect("Lines", list(COLOURS), default=list(COLOURS))
     st.plotly_chart(growth_chart(r, shown), width="stretch")
-    st.caption("All lines except QQQ pay 0.2% on every purchase and every sale.")
+    held = sum(sum(w["weights"].values()) for w in r["weeks"]) / len(r["weeks"])
+    st.caption(f"The agents kept {1 - held:.0%} of their money in cash on average. All lines except QQQ pay 0.2% on every purchase and every sale.")
     with st.expander("Show as a table"):
         st.dataframe(pd.DataFrame(r["curves"], index=r["dates"]).round(0), width="stretch")
     dd = pd.DataFrame({"Return": {k: pct(v) for k, v in ret.items()},
@@ -121,7 +122,9 @@ with week_tab:
 
 with lessons_tab:
     st.write("After each block of about 13 weeks, a reviewer read the closed trades and wrote lessons for the next block. "
-             "These are the agents' own words, and small samples make them weak evidence.")
+             "These are the agents' own words.")
+    st.warning("**Many of the numbers below are wrong.** The reviewer did its own arithmetic. After block 3 it wrote that "
+               "the picks averaged -0.6%, when they had averaged +3.2%. The next version should calculate these in code.")
     for block in sorted({x["block"] for x in r["lessons"]}):
         st.subheader(f"After block {block + 1}")
         for x in r["lessons"]:

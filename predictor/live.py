@@ -16,6 +16,7 @@ from .reports import typical_move
 ROOT = Path(__file__).resolve().parents[1]
 BACKTEST = ROOT / "results" / "backtest.json"
 NEW_FIELDS = ("typical_move_pct", "past_reports_used", "date_check")   # v1 never had these
+RECORD_ONLY = ("past_reports_used", "date_check")   # saved for the page; the agents would argue about them
 
 
 def expected_decision(friday):
@@ -62,6 +63,7 @@ def decide(agent_for, saver, run_id, week, rows, closed):
     """Run all four versions on the same shortlist. agent_for(name) gives each its own saved replies."""
     old_rows = [{k: v for k, v in r.items() if k not in NEW_FIELDS} for r in rows]
     old_lessons = [x["lesson"] for x in json.loads(BACKTEST.read_text())["lessons"]]
+    new_rows = [{k: v for k, v in r.items() if k not in RECORD_ONLY} for r in rows]
     evidence = make_evidence(closed)
 
     def new(name, single=False, evidence=None):
@@ -70,7 +72,7 @@ def decide(agent_for, saver, run_id, week, rows, closed):
         snap = graph.get_state(cfg)
         if snap.values and not snap.next:
             return snap.values
-        start = None if snap.next else {"decision_date": week.decision, "shortlist": rows, "evidence": evidence or {}}
+        start = None if snap.next else {"decision_date": week.decision, "shortlist": new_rows, "evidence": evidence or {}}
         return graph.invoke(start, cfg)
 
     jobs = {

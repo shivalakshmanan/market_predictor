@@ -1,6 +1,6 @@
 {
- "sha256": "bf98abc2bb3f6ec099325b5f87ebbd1a3234a46bfb051b8113dceb5e36a5a773",
- "locked_at": "2026-12-25T20:49:03+00:00",
+ "sha256": "63910b2f544d8aca23f392f97448625813638d71792a880f2fa6fcf4b9cdf88f",
+ "locked_at": "2026-12-25T20:56:46+00:00",
  "files": [
   "predictor/*.py",
   "scripts/live.py",

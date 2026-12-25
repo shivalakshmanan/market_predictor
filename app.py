@@ -45,8 +45,8 @@ def growth_chart(r, shown, colours=COLOURS, bands=None):
     fig = go.Figure()
     d = pd.to_datetime(r["dates"])
     b = bands or r["random_bands"]
-    fig.add_scatter(x=d, y=b["95"], line_width=0, showlegend=False, hoverinfo="skip")
-    fig.add_scatter(x=d, y=b["5"], line_width=0, fill="tonexty", fillcolor="rgba(137,135,129,0.22)",
+    fig.add_scatter(x=d, y=b["95"], mode="lines", line_width=0, showlegend=False, hoverinfo="skip")
+    fig.add_scatter(x=d, y=b["5"], mode="lines", line_width=0, fill="tonexty", fillcolor="rgba(137,135,129,0.22)",
                     name="Middle 90% of random portfolios", hoverinfo="skip")
     for name in shown:
         fig.add_scatter(x=d, y=r["curves"][name], name=name, mode="lines",
@@ -79,9 +79,9 @@ r = load(RESULT.stat().st_mtime)
 ret, bar = r["returns"], r["win_bar"]
 
 if r["won"]:
-    st.success(f"**The agents won.** They returned {pct(ret['Agents'])}, against a bar of {pct(bar)} (twice QQQ).")
+    st.success(f"**The agents won the backtest.** They returned {pct(ret['Agents'])}, against a bar of {pct(bar)} (twice QQQ).")
 else:
-    st.error(f"**The agents did not win.** They returned {pct(ret['Agents'])}. The bar was {pct(bar)}, twice QQQ's return.")
+    st.error(f"**The agents lost the backtest.** They returned {pct(ret['Agents'])}. The bar was {pct(bar)}, twice QQQ's return.")
 st.write(f"They finished ahead of {r['random_percentile']:.0f}% of 500 random portfolios with the same position sizes. "
          + ("That clears the 95% needed to claim skill." if r["skill_claim"] else
             "A claim of skill needed a win and a place above 95%, so none is made."))

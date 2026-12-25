@@ -23,9 +23,11 @@ def fetch_day(day):
             r.raise_for_status()
             data = r.json().get("data")
             if data is None:
+                print("Nasdaq gave no data for", day, str(r.json().get("status"))[:200])
                 return None
             return sorted({x["symbol"].strip().replace("/", "-").replace(".", "-") for x in data.get("rows") or []})
-        except (requests.RequestException, ValueError, KeyError, AttributeError):
+        except (requests.RequestException, ValueError, KeyError, AttributeError) as e:
+            print("Nasdaq failed for", day, repr(e)[:200])
             time.sleep(2 * attempt)
     return None
 

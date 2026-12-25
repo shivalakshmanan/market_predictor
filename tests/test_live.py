@@ -143,6 +143,8 @@ def test_all_versions_decide_and_settle(db):
     assert llms["v1"].names() == ["Arguments", "Arguments", "Forecasts", "Picks"]
     assert len(llms["v1"].calls[0][1]["lessons_from_earlier_trades"]) == 20
     assert not set(live.NEW_FIELDS) & set(llms["v1"].calls[0][1]["stocks"][0])
+    seen = set(llms["v2"].calls[0][1]["stocks"][0])
+    assert "typical_move_pct" in seen and not seen & set(live.RECORD_ONLY)
     assert llms["Single agent"].names() == ["Chances"]
     assert "evidence" in llms["v2"].calls[-2][1] and "`evidence`" in llms["v2"].calls[-2][2]
     assert all("evidence" not in c[1] and "`evidence`" not in c[2] for c in llms["v2 without lessons"].calls)

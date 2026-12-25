@@ -61,17 +61,18 @@ class BudgetExceeded(RuntimeError):
 class Agent:
     """Structured model calls with a reply cache and a hard spending cap, both kept in Postgres."""
 
-    def __init__(self, llm, memory, run_id):
+    def __init__(self, llm, memory, run_id, model=C.MODEL, prices=(C.PRICE_IN, C.PRICE_OUT), **structured):
         self.llm, self.memory, self.run_id = llm, memory, run_id
+        self.model, self.prices, self.structured = model, prices, structured
         self.lock = threading.Lock()
 
     def ask(self, name, system, payload, schema, check=lambda out: True):
         prompt = json.dumps(payload, indent=1, sort_keys=False)
-        key = hashlib.sha256("\0".join([name, C.MODEL, system, prompt]).encode()).hexdigest()
+        key = hashlib.sha256("\0".join([name, self.model, system, prompt]).encode()).hexdigest()
         cached = self.memory.cached_call(self.run_id, key)
         if cached is not None:
             return cached
-        model = self.llm.with_structured_output(schema, include_raw=True)
+        model = self.llm.with_structured_output(schema, include_raw=True, **self.structured)
         for _ in range(3):
             with self.lock:
                 if self.memory.total_spend() >= C.API_CAP_USD:
@@ -79,7 +80,7 @@ class Agent:
             out = model.invoke([("system", system), ("human", prompt)])
             u = out["raw"].usage_metadata or {"input_tokens": 0, "output_tokens": 0}
             tin, tout = u["input_tokens"], u["output_tokens"]
-            cost = (tin * C.PRICE_IN + tout * C.PRICE_OUT) / 1e6
+            cost = (tin * self.prices[0] + tout * self.prices[1]) / 1e6
             self.memory.add_spend(self.run_id, name, cost)
             if out["parsed"] is not None and check(out["parsed"]):
                 reply = out["parsed"].model_dump()

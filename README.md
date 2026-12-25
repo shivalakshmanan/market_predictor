@@ -4,6 +4,8 @@ Can a team of AI agents beat the Nasdaq-100 by trading around company earnings? 
 
 I built it to learn LangGraph, multi-agent design and persistent state. It is not investment advice.
 
+**[Open the live page](https://shivalakshmanan-market-predictor-app-4xrkwa.streamlit.app)**
+
 ## Result: the agents lost
 
 They made money and beat QQQ, but missed the bar of twice QQQ's return. They also did no better than chance.
